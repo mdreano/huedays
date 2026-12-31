@@ -72,6 +72,7 @@
   <div id="goals" role="group" aria-label="Goals"></div>
   <p id="hint" aria-live="polite"></p>
   <div class="tools">
+    <button id="undo" disabled>↶ Undo</button>
     <button id="add">+ Add goal</button>
     <button id="edit-mode" aria-pressed="false">✎ Edit</button>
   </div>
@@ -192,9 +193,28 @@ function withEmojis(s) {
 let state = withEmojis(load());
 let selected = new Date();
 let editing = null, viewed = null, editMode = false, draft = [];
+// Earlier versions of the history, kept until the app is closed.
+const undos = [];
+let saved = JSON.stringify(state);
 
 function save() {
-  localStorage.setItem(KEY, JSON.stringify(state));
+  const now = JSON.stringify(state);
+  if (now !== saved) {
+    // The day and goal are kept so that undoing shows what changed.
+    undos.push({ data: saved, selected, viewed });
+    if (undos.length > 50) undos.shift();
+    saved = now;
+  }
+  localStorage.setItem(KEY, now);
+  render();
+}
+
+function undo() {
+  const last = undos.pop();
+  if (!last) return;
+  ({ data: saved, selected, viewed } = last);
+  state = JSON.parse(saved);
+  localStorage.setItem(KEY, saved);
   render();
 }
 
@@ -248,6 +268,7 @@ function render() {
   }
   $('month').replaceChildren(...cells);
 
+  $('undo').disabled = !undos.length;
   $('edit-mode').setAttribute('aria-pressed', editMode);
   $('goals').className = editMode ? 'editing' : '';
   $('goals').replaceChildren(...state.goals.map(g => {
@@ -348,6 +369,7 @@ function submit() {
   save();
 }
 
+$('undo').onclick = undo;
 $('add').onclick = () => edit(null);
 $('edit-mode').onclick = () => { editMode = !editMode; render(); };
 $('ok').onclick = submit;
