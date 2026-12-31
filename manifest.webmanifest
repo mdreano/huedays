@@ -3,8 +3,8 @@
   "short_name": "Habits",
   "start_url": ".",
   "display": "standalone",
-  "background_color": "#11131c",
-  "theme_color": "#11131c",
+  "background_color": "#faf6ee",
+  "theme_color": "#faf6ee",
   "icons": [
     {
       "src": "icon-192.png",
