@@ -13,24 +13,20 @@
   button, input { font: inherit; color: inherit; background: #1b1e2b; border: 2px solid #2b2f45; }
   button { cursor: pointer; padding: 8px; }
   button:disabled { opacity: .3; cursor: default; }
-  svg { display: block; shape-rendering: crispEdges; fill: currentColor; }
   header { display: flex; justify-content: space-between; align-items: center; }
   header button { width: 48px; height: 44px; }
   h1 { font-size: 18px; margin: 0; }
-  #month { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; margin-top: 12px; }
+  #month { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; max-width: 320px; margin: 14px auto 0; }
   #month b { text-align: center; font-size: 12px; color: #777d99; }
-  #month button { padding: 2px; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 10px; }
-  #month button.selected { border-color: #eceef5; }
-  #month button.today span:first-child { text-decoration: underline; }
-  #month svg { width: 22px; height: 22px; margin-bottom: 4px; }
+  #month button { aspect-ratio: 1; min-width: 0; padding: 0; border: 0; background: var(--c); }
+  #month button.today { box-shadow: inset 0 0 0 4px #11131c; }
+  #month button.selected { outline: 2px solid #eceef5; }
   #tabs { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 12px; }
-  #tabs button { display: flex; align-items: center; gap: 6px; font-size: 14px; color: #777d99; }
+  #tabs button { font-size: 14px; color: #777d99; }
   #tabs button[aria-pressed="true"] { color: #eceef5; border-color: #eceef5; }
-  #tabs svg { width: 12px; }
   #date { display: block; margin: 18px auto 8px; padding: 8px 12px; }
   .goal { display: flex; gap: 6px; margin-bottom: 6px; }
-  .goal .name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; text-align: left; }
-  .goal .name svg { width: 18px; flex: none; }
+  .goal .name { flex: 1; min-width: 0; text-align: left; }
   .goal .level { width: 52px; height: 48px; display: grid; place-items: center; }
   .goal .level i { width: 18px; height: 18px; background: var(--c); opacity: .45; }
   .goal .level[aria-pressed="true"] { border-color: var(--c); background: var(--c); }
@@ -40,10 +36,7 @@
   footer { display: flex; gap: 8px; justify-content: center; margin-top: 28px; }
   dialog { background: #11131c; color: inherit; border: 2px solid #2b2f45; width: min(300px, 85vw); }
   dialog input { width: 100%; box-sizing: border-box; padding: 8px; }
-  #shapes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 12px 0; }
-  #shapes svg { width: 24px; margin: auto; }
-  #shapes [aria-pressed="true"] { border-color: #eceef5; }
-  .actions { display: flex; gap: 6px; justify-content: flex-end; }
+  .actions { display: flex; gap: 6px; justify-content: flex-end; margin-top: 12px; }
   #remove { margin-right: auto; color: #ef4444; }
 </style>
 </head>
@@ -67,7 +60,6 @@
   <dialog id="editor">
     <form method="dialog">
       <input id="name" placeholder="Goal name" aria-label="Goal name" maxlength="20" autocomplete="off">
-      <div id="shapes"></div>
       <div class="actions">
         <button id="remove" type="button">Delete</button>
         <button value="cancel">Cancel</button>
@@ -77,18 +69,6 @@
   </dialog>
 </main>
 <script>
-// One 5x5 pixel shape per goal.
-const SHAPES = [
-  ['circle',   '01110 11111 11111 11111 01110'],
-  ['square',   '11111 11111 11111 11111 11111'],
-  ['triangle', '00100 00100 01110 01110 11111'],
-  ['diamond',  '00100 01110 11111 01110 00100'],
-  ['heart',    '01010 11111 11111 01110 00100'],
-  ['cross',    '00100 00100 11111 00100 00100'],
-  ['ring',     '11111 10001 10001 10001 11111'],
-  ['star',     '10101 01110 11111 01110 10101'],
-  ['bars',     '11111 00000 11111 00000 11111'],
-];
 const LEVELS = [null, ['good', '#4ade80'], ['so-so', '#fb923c'], ['bad', '#ef4444']];
 const EMPTY = '#343950';
 const KEY = 'habit-pixels';
@@ -101,18 +81,8 @@ const el = (tag, props = {}, ...children) => {
   return node;
 };
 
-function icon(shape, color) {
-  const rects = SHAPES[shape][1].split(' ').flatMap((row, y) =>
-    [...row].map((on, x) => on === '1' ? `<rect x="${x}" y="${y}" width="1" height="1"/>` : ''));
-  const t = document.createElement('template');
-  t.innerHTML = `<svg viewBox="0 0 5 5" aria-hidden="true">${rects.join('')}</svg>`;
-  const svg = t.content.firstChild;
-  if (color) svg.style.color = color;
-  return svg;
-}
-
 const defaults = () => ({
-  goals: ['Piano', 'Muscu', 'Reading', 'Alcohol'].map((name, i) => ({ id: i + 1, name, shape: i })),
+  goals: ['Piano', 'Muscu', 'Reading', 'Alcohol'].map((name, i) => ({ id: i + 1, name })),
   log: {},
 });
 
@@ -128,7 +98,7 @@ function fromNightSky(old) {
 
 function isValid(s) {
   if (!s || !Array.isArray(s.goals) || !s.log || typeof s.log !== 'object') return false;
-  const goalsOk = s.goals.every(g => g && Number.isInteger(g.id) && typeof g.name === 'string' && SHAPES[g.shape]);
+  const goalsOk = s.goals.every(g => g && Number.isInteger(g.id) && typeof g.name === 'string');
   return goalsOk && Object.entries(s.log).every(([date, day]) =>
     /^\d{4}-\d{2}-\d{2}$/.test(date) && day && Object.values(day).every(v => [1, 2, 3].includes(v)));
 }
@@ -142,7 +112,7 @@ function load() {
 
 let state = load();
 let selected = new Date();
-let editing = null, shape = 0, viewed = null;
+let editing = null, viewed = null;
 
 function save() {
   localStorage.setItem(KEY, JSON.stringify(state));
@@ -157,7 +127,7 @@ function render() {
 
   const view = state.goals.find(g => g.id === viewed) || state.goals[0];
   $('tabs').replaceChildren(...state.goals.map(g => {
-    const tab = el('button', { onclick: () => { viewed = g.id; render(); } }, icon(g.shape), g.name);
+    const tab = el('button', { onclick: () => { viewed = g.id; render(); } }, g.name);
     tab.setAttribute('aria-pressed', g === view);
     return tab;
   }));
@@ -168,8 +138,8 @@ function render() {
   for (let d = 1; d <= new Date(y, m + 1, 0).getDate(); d++) {
     const date = new Date(y, m, d), id = iso(date);
     const level = view && LEVELS[state.log[id]?.[view.id]];
-    const cell = el('button', { onclick: () => { selected = date; render(); } }, el('span', { textContent: d }));
-    if (view) cell.append(icon(view.shape, level?.[1] || EMPTY));
+    const cell = el('button', { onclick: () => { selected = date; render(); } });
+    cell.style.setProperty('--c', level?.[1] || EMPTY);
     cell.className = `${id === key ? 'selected' : ''} ${id === today ? 'today' : ''}`;
     cell.setAttribute('aria-label', level ? `${d}, ${view.name} ${level[0]}` : d);
     cells.push(cell);
@@ -177,8 +147,7 @@ function render() {
   $('month').replaceChildren(...cells);
 
   $('goals').replaceChildren(...state.goals.map(g => {
-    const name = el('button', { className: 'name', title: 'Edit goal', onclick: () => edit(g) },
-      icon(g.shape), el('span', { textContent: g.name }));
+    const name = el('button', { className: 'name', title: 'Edit goal', textContent: g.name, onclick: () => edit(g) });
     const levels = [1, 2, 3].map(level => {
       const [label, color] = LEVELS[level];
       const on = state.log[key]?.[g.id] === level;
@@ -196,34 +165,21 @@ function render() {
     });
     return el('div', { className: 'goal' }, name, ...levels);
   }));
-  $('add').hidden = state.goals.length >= SHAPES.length;
-}
-
-function renderShapes() {
-  const used = state.goals.filter(g => g !== editing).map(g => g.shape);
-  $('shapes').replaceChildren(...SHAPES.map(([label], i) => {
-    const button = el('button', { type: 'button', disabled: used.includes(i), onclick: () => { shape = i; renderShapes(); } }, icon(i));
-    button.setAttribute('aria-label', label);
-    button.setAttribute('aria-pressed', i === shape);
-    return button;
-  }));
 }
 
 function edit(goal) {
   editing = goal;
-  shape = goal ? goal.shape : SHAPES.findIndex((_, i) => !state.goals.some(g => g.shape === i));
   $('name').value = goal ? goal.name : '';
   $('remove').hidden = !goal;
-  renderShapes();
   $('editor').showModal();
 }
 
 function submit() {
   const name = $('name').value.trim();
   if (!name) return $('name').focus();
-  if (editing) Object.assign(editing, { name, shape });
+  if (editing) editing.name = name;
   // Timestamp ids are never reused, so a new goal can't inherit old history.
-  else state.goals.push({ id: Date.now(), name, shape });
+  else state.goals.push({ id: Date.now(), name });
   $('editor').close();
   save();
 }
