@@ -23,7 +23,7 @@
   #month button::before { content: ''; position: absolute; inset: 0 var(--side, 0) 0 0; background: var(--c); }
   #month button.others { aspect-ratio: 5 / 4; background: var(--strip) right / 15% 100% no-repeat; }
   #month button.others::before { --side: 20%; }
-  #month button.today::after { content: ''; position: absolute; inset: 0 var(--dot-side, 0) 0 0; margin: auto; width: 6px; height: 6px; background: #eceef5; }
+  #month button.today::after { content: ''; position: absolute; inset: 0 var(--dot-side, 0) 0 0; margin: auto; width: 6px; height: 6px; background: #eceef5; box-shadow: 0 0 0 2px #11131c; }
   #month button.others.today::after { --dot-side: 20%; }
   #month button.selected { outline: 2px solid #eceef5; outline-offset: 1px; }
   #hint { margin: 10px 0 0; text-align: center; font-size: 12px; color: #777d99; }
@@ -44,6 +44,9 @@
   #emojis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; margin: 10px 0 4px; }
   #emojis button { padding: 6px 0; font-size: 20px; }
   #emojis button[aria-pressed="true"] { border-color: #eceef5; }
+  .label { margin: 12px 0 6px; font-size: 12px; color: #777d99; }
+  #colors { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  dialog #colors input { height: 40px; padding: 2px; cursor: pointer; }
   .actions { display: flex; gap: 6px; justify-content: flex-end; margin-top: 12px; }
   #remove { margin-right: auto; color: #ef4444; }
 </style>
@@ -73,6 +76,12 @@
       <input id="name" placeholder="Goal name" aria-label="Goal name" maxlength="20" autocomplete="off">
       <div id="emojis" role="group" aria-label="Emoji"></div>
       <input id="emoji" placeholder="Or type any emoji" aria-label="Goal emoji" autocomplete="off">
+      <p class="label">Colors, in tap order. Tap one to change it.</p>
+      <div id="colors"></div>
+      <div class="tools">
+        <button id="less" type="button">− Color</button>
+        <button id="more" type="button">+ Color</button>
+      </div>
       <div class="actions">
         <button id="remove" type="button">Delete</button>
         <button value="cancel">Cancel</button>
@@ -82,7 +91,15 @@
   </dialog>
 </main>
 <script>
-const LEVELS = [null, ['good', '#4ade80'], ['so-so', '#fb923c'], ['bad', '#ef4444']];
+const DEFAULT_COLORS = ['#4ade80', '#fb923c', '#ef4444'];
+const EXTRA_COLORS = ['#38bdf8', '#a78bfa', '#facc15', '#f472b6', '#f8fafc'];
+const MAX_COLORS = DEFAULT_COLORS.length + EXTRA_COLORS.length;
+// A logged value is the 1-based position of a color in its goal's list.
+const colorsOf = g => g.colors || DEFAULT_COLORS;
+const textOn = hex => {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+  return 0.299 * r + 0.587 * g + 0.114 * b > 110 ? '#11131c' : '#eceef5';
+};
 const EMPTY = '#343950';
 const KEY = 'habit-pixels';
 const $ = id => document.getElementById(id);
@@ -119,9 +136,12 @@ function fromNightSky(old) {
 function isValid(s) {
   if (!s || !Array.isArray(s.goals) || !s.log || typeof s.log !== 'object') return false;
   const goalsOk = s.goals.every(g => g && Number.isInteger(g.id) && typeof g.name === 'string'
-    && ['string', 'undefined'].includes(typeof g.emoji));
+    && ['string', 'undefined'].includes(typeof g.emoji)
+    && (g.colors === undefined || (Array.isArray(g.colors) && g.colors.length >= 1
+      && g.colors.length <= MAX_COLORS && g.colors.every(c => /^#[0-9a-f]{6}$/i.test(c)))));
   return goalsOk && Object.entries(s.log).every(([date, day]) =>
-    /^\d{4}-\d{2}-\d{2}$/.test(date) && day && Object.values(day).every(v => [1, 2, 3].includes(v)));
+    /^\d{4}-\d{2}-\d{2}$/.test(date) && day
+    && Object.values(day).every(v => Number.isInteger(v) && v >= 1 && v <= MAX_COLORS));
 }
 
 function load() {
@@ -139,7 +159,7 @@ function withEmojis(s) {
 
 let state = withEmojis(load());
 let selected = new Date();
-let editing = null, viewed = null, editMode = false;
+let editing = null, viewed = null, editMode = false, draft = [];
 
 function save() {
   localStorage.setItem(KEY, JSON.stringify(state));
@@ -150,7 +170,7 @@ function save() {
 function strip(goals, day) {
   const size = 100 / goals.length;
   const stops = goals.map((g, i) => {
-    const color = LEVELS[day?.[g.id]]?.[1] || '#262a3c';
+    const color = colorsOf(g)[day?.[g.id] - 1] || '#262a3c';
     const end = (i + 1) * size;
     const stop = i === goals.length - 1 ? '100%' : `calc(${end}% - 2px)`;
     return `${color} ${i * size}% ${stop}, transparent ${stop} ${end}%`;
@@ -171,12 +191,12 @@ function render() {
   for (let i = 0; i < blanks; i++) cells.push(el('span'));
   for (let d = 1; d <= new Date(y, m + 1, 0).getDate(); d++) {
     const date = new Date(y, m, d), id = iso(date);
-    const level = view && LEVELS[state.log[id]?.[view.id]];
+    const color = view && colorsOf(view)[state.log[id]?.[view.id] - 1];
     const cell = el('button', { onclick: () => { selected = date; render(); } });
-    cell.style.setProperty('--c', level?.[1] || EMPTY);
+    cell.style.setProperty('--c', color || EMPTY);
     if (others.length) cell.style.setProperty('--strip', strip(others, state.log[id]));
     cell.className = `${others.length ? 'others' : ''} ${id === key ? 'selected' : ''} ${id === today ? 'today' : ''}`;
-    const logged = state.goals.filter(g => state.log[id]?.[g.id]).map(g => `${g.name} ${LEVELS[state.log[id][g.id]][0]}`);
+    const logged = state.goals.filter(g => state.log[id]?.[g.id]).map(g => `${g.name} color ${state.log[id][g.id]}`);
     cell.setAttribute('aria-label', [d, ...logged].join(', '));
     cells.push(cell);
   }
@@ -189,8 +209,9 @@ function render() {
     const tile = el('button', { className: level ? 'logged' : '' },
       el('span', { className: 'icon', textContent: g.emoji || [...g.name][0] }),
       el('span', { textContent: g.name }));
-    tile.style.setProperty('--c', LEVELS[level]?.[1] || EMPTY);
-    tile.setAttribute('aria-label', editMode ? `Edit ${g.name}` : `${g.name}: ${LEVELS[level]?.[0] || 'not logged'}`);
+    tile.style.setProperty('--c', colorsOf(g)[level - 1] || EMPTY);
+    if (level) tile.style.color = textOn(colorsOf(g)[level - 1] || EMPTY);
+    tile.setAttribute('aria-label', editMode ? `Edit ${g.name}` : `${g.name}: ${level ? `color ${level}` : 'not logged'}`);
     tile.onclick = () => {
       if (editMode) {
         editMode = false;
@@ -203,8 +224,8 @@ function render() {
         return render();
       }
       if (key > today) return;
-      // Cycles: empty, good, so-so, bad, empty.
-      const next = ((level || 0) + 1) % LEVELS.length;
+      // Cycles: empty, then each of the goal's colors, then empty again.
+      const next = ((level || 0) + 1) % (colorsOf(g).length + 1);
       const day = state.log[key] ||= {};
       if (next) day[g.id] = next; else delete day[g.id];
       if (!Object.keys(day).length) delete state.log[key];
@@ -224,8 +245,25 @@ function edit(goal) {
   $('name').value = goal ? goal.name : '';
   $('remove').hidden = !goal;
   pickEmoji(goal?.emoji || '');
+  draft = [...colorsOf(goal || {})];
+  renderColors();
   $('editor').showModal();
 }
+
+function renderColors() {
+  $('colors').replaceChildren(...draft.map((color, i) => {
+    const input = el('input', { type: 'color', value: color, oninput: e => { draft[i] = e.target.value; } });
+    input.setAttribute('aria-label', `Color ${i + 1}`);
+    return input;
+  }));
+  $('less').disabled = draft.length === 1;
+  $('more').disabled = draft.length === MAX_COLORS;
+}
+$('less').onclick = () => { draft.pop(); renderColors(); };
+$('more').onclick = () => {
+  draft.push([...EXTRA_COLORS, ...DEFAULT_COLORS].find(c => !draft.includes(c)));
+  renderColors();
+};
 
 function pickEmoji(emoji) {
   $('emoji').value = emoji;
@@ -241,12 +279,20 @@ $('emoji').oninput = e => pickEmoji(lastEmoji(e.target.value));
 function submit() {
   const name = $('name').value.trim();
   if (!name) return $('name').focus();
-  const emoji = $('emoji').value;
-  if (editing) Object.assign(editing, { name, emoji });
+  const emoji = $('emoji').value, colors = [...draft];
+  if (editing) {
+    const lost = Object.entries(state.log).filter(([, day]) => day[editing.id] > colors.length);
+    if (lost.length && !confirm(`${lost.length} day(s) use a removed color and will become grey. Continue?`)) return;
+    for (const [date, day] of lost) {
+      delete day[editing.id];
+      if (!Object.keys(day).length) delete state.log[date];
+    }
+    Object.assign(editing, { name, emoji, colors });
+  }
   // Timestamp ids are never reused, so a new goal can't inherit old history.
   else {
     viewed = Date.now();
-    state.goals.push({ id: viewed, name, emoji });
+    state.goals.push({ id: viewed, name, emoji, colors });
   }
   $('editor').close();
   save();
