@@ -36,6 +36,9 @@
   footer { display: flex; gap: 8px; justify-content: center; margin-top: 28px; }
   dialog { background: #11131c; color: inherit; border: 2px solid #2b2f45; width: min(300px, 85vw); }
   dialog input { width: 100%; box-sizing: border-box; padding: 8px; }
+  #emojis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; margin: 10px 0 4px; }
+  #emojis button { padding: 6px 0; font-size: 20px; }
+  #emojis button[aria-pressed="true"] { border-color: #eceef5; }
   .actions { display: flex; gap: 6px; justify-content: flex-end; margin-top: 12px; }
   #remove { margin-right: auto; color: #ef4444; }
 </style>
@@ -60,6 +63,8 @@
   <dialog id="editor">
     <form method="dialog">
       <input id="name" placeholder="Goal name" aria-label="Goal name" maxlength="20" autocomplete="off">
+      <div id="emojis" role="group" aria-label="Emoji"></div>
+      <input id="emoji" placeholder="Or type any emoji" aria-label="Goal emoji" autocomplete="off">
       <div class="actions">
         <button id="remove" type="button">Delete</button>
         <button value="cancel">Cancel</button>
@@ -81,10 +86,17 @@ const el = (tag, props = {}, ...children) => {
   return node;
 };
 
+const DEFAULT_GOALS = [['Piano', '🎹'], ['Muscu', '💪'], ['Reading', '📖'], ['Alcohol', '🍷']];
+const SUGGESTED = ['🎹', '💪', '📖', '🍷', '🏃', '🧘', '💧', '🥗', '😴', '🚭', '✍️', '🎨'];
 const defaults = () => ({
-  goals: ['Piano', 'Muscu', 'Reading', 'Alcohol'].map((name, i) => ({ id: i + 1, name })),
+  goals: DEFAULT_GOALS.map(([name, emoji], i) => ({ id: i + 1, name, emoji })),
   log: {},
 });
+const label = g => g.emoji ? `${g.emoji} ${g.name}` : g.name;
+// Keeps the last emoji typed, so picking a new one replaces the old one.
+const lastEmoji = text => [...new Intl.Segmenter().segment(text)]
+  .map(s => s.segment)
+  .findLast(s => /\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20E3/u.test(s)) || '';
 
 // Converts history from the first version (one bit per habit).
 function fromNightSky(old) {
@@ -98,7 +110,8 @@ function fromNightSky(old) {
 
 function isValid(s) {
   if (!s || !Array.isArray(s.goals) || !s.log || typeof s.log !== 'object') return false;
-  const goalsOk = s.goals.every(g => g && Number.isInteger(g.id) && typeof g.name === 'string');
+  const goalsOk = s.goals.every(g => g && Number.isInteger(g.id) && typeof g.name === 'string'
+    && ['string', 'undefined'].includes(typeof g.emoji));
   return goalsOk && Object.entries(s.log).every(([date, day]) =>
     /^\d{4}-\d{2}-\d{2}$/.test(date) && day && Object.values(day).every(v => [1, 2, 3].includes(v)));
 }
@@ -110,7 +123,13 @@ function load() {
   return old ? fromNightSky(JSON.parse(old)) : defaults();
 }
 
-let state = load();
+// Default goals saved before emojis existed get theirs; an emoji removed by the user stays removed.
+function withEmojis(s) {
+  for (const g of s.goals) g.emoji ??= DEFAULT_GOALS.find(([name], i) => g.id === i + 1 && g.name === name)?.[1];
+  return s;
+}
+
+let state = withEmojis(load());
 let selected = new Date();
 let editing = null, viewed = null;
 
@@ -127,7 +146,7 @@ function render() {
 
   const view = state.goals.find(g => g.id === viewed) || state.goals[0];
   $('tabs').replaceChildren(...state.goals.map(g => {
-    const tab = el('button', { onclick: () => { viewed = g.id; render(); } }, g.name);
+    const tab = el('button', { onclick: () => { viewed = g.id; render(); } }, label(g));
     tab.setAttribute('aria-pressed', g === view);
     return tab;
   }));
@@ -147,7 +166,7 @@ function render() {
   $('month').replaceChildren(...cells);
 
   $('goals').replaceChildren(...state.goals.map(g => {
-    const name = el('button', { className: 'name', title: 'Edit goal', textContent: g.name, onclick: () => edit(g) });
+    const name = el('button', { className: 'name', title: 'Edit goal', textContent: label(g), onclick: () => edit(g) });
     const levels = [1, 2, 3].map(level => {
       const [label, color] = LEVELS[level];
       const on = state.log[key]?.[g.id] === level;
@@ -171,22 +190,35 @@ function edit(goal) {
   editing = goal;
   $('name').value = goal ? goal.name : '';
   $('remove').hidden = !goal;
+  pickEmoji(goal?.emoji || '');
   $('editor').showModal();
 }
+
+function pickEmoji(emoji) {
+  $('emoji').value = emoji;
+  for (const b of $('emojis').children) b.setAttribute('aria-pressed', b.textContent === emoji);
+}
+$('emojis').append(...SUGGESTED.map(emoji => el('button', {
+  type: 'button',
+  textContent: emoji,
+  onclick: () => pickEmoji($('emoji').value === emoji ? '' : emoji),
+})));
+$('emoji').oninput = e => pickEmoji(lastEmoji(e.target.value));
 
 function submit() {
   const name = $('name').value.trim();
   if (!name) return $('name').focus();
-  if (editing) editing.name = name;
+  const emoji = $('emoji').value;
+  if (editing) Object.assign(editing, { name, emoji });
   // Timestamp ids are never reused, so a new goal can't inherit old history.
-  else state.goals.push({ id: Date.now(), name });
+  else state.goals.push({ id: Date.now(), name, emoji });
   $('editor').close();
   save();
 }
 
 $('add').onclick = () => edit(null);
 $('ok').onclick = submit;
-$('name').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } };
+$('name').onkeydown = $('emoji').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } };
 $('remove').onclick = () => {
   if (!confirm(`Delete "${editing.name}" and its history?`)) return;
   state.goals = state.goals.filter(g => g !== editing);
@@ -228,7 +260,7 @@ $('file').onchange = async e => {
     const restored = JSON.parse(await file.text());
     if (!isValid(restored)) throw new Error();
     if (!confirm('Replace your current history with this backup?')) return;
-    state = restored;
+    state = withEmojis(restored);
     save();
   } catch {
     alert('This file is not a Habit Pixels backup.');
