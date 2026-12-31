@@ -18,10 +18,13 @@
   h1 { font-size: 18px; margin: 0; }
   #month { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; max-width: 360px; margin: 14px auto 0; }
   #month b { text-align: center; font-size: 12px; color: #777d99; }
-  /* The frame shows the other goals, the middle square shows the selected one. */
-  #month button { aspect-ratio: 1; min-width: 0; padding: 0; border: 0; position: relative; background: var(--ring, none); }
-  #month button::before { content: ''; position: absolute; inset: var(--inset, 0); background: var(--c); box-shadow: 0 0 0 2px #11131c; }
-  #month button.today::after { content: ''; position: absolute; inset: 0; margin: auto; width: 6px; height: 6px; background: #eceef5; }
+  /* The middle square is the selected goal, the strip on its right shows the other goals. */
+  #month button { aspect-ratio: 1; min-width: 0; padding: 0; border: 0; position: relative; background: none; }
+  #month button::before { content: ''; position: absolute; inset: 0 var(--side, 0) 0 0; background: var(--c); }
+  #month button.others { aspect-ratio: 5 / 4; background: var(--strip) right / 15% 100% no-repeat; }
+  #month button.others::before { --side: 20%; }
+  #month button.today::after { content: ''; position: absolute; inset: 0 var(--dot-side, 0) 0 0; margin: auto; width: 6px; height: 6px; background: #eceef5; }
+  #month button.others.today::after { --dot-side: 20%; }
   #month button.selected { outline: 2px solid #eceef5; outline-offset: 1px; }
   #hint { margin: 10px 0 0; text-align: center; font-size: 12px; color: #777d99; }
   #date { display: block; margin: 18px auto 8px; padding: 8px 12px; }
@@ -143,12 +146,16 @@ function save() {
   render();
 }
 
-// Splits the frame of a day into one segment per goal, clockwise from the top.
-function ring(goals, day) {
-  const size = 360 / goals.length;
-  const stops = goals.map((g, i) =>
-    `${LEVELS[day?.[g.id]]?.[1] || '#262a3c'} ${i * size}deg ${(i + 1) * size}deg`);
-  return `conic-gradient(from ${-size / 2}deg, ${stops.join(', ')})`;
+// Stacks one block per goal, top to bottom, for the strip beside each day.
+function strip(goals, day) {
+  const size = 100 / goals.length;
+  const stops = goals.map((g, i) => {
+    const color = LEVELS[day?.[g.id]]?.[1] || '#262a3c';
+    const end = (i + 1) * size;
+    const stop = i === goals.length - 1 ? '100%' : `calc(${end}% - 2px)`;
+    return `${color} ${i * size}% ${stop}, transparent ${stop} ${end}%`;
+  });
+  return `linear-gradient(${stops.join(', ')})`;
 }
 
 function render() {
@@ -167,11 +174,8 @@ function render() {
     const level = view && LEVELS[state.log[id]?.[view.id]];
     const cell = el('button', { onclick: () => { selected = date; render(); } });
     cell.style.setProperty('--c', level?.[1] || EMPTY);
-    if (others.length) {
-      cell.style.setProperty('--ring', ring(others, state.log[id]));
-      cell.style.setProperty('--inset', '7px');
-    }
-    cell.className = `${id === key ? 'selected' : ''} ${id === today ? 'today' : ''}`;
+    if (others.length) cell.style.setProperty('--strip', strip(others, state.log[id]));
+    cell.className = `${others.length ? 'others' : ''} ${id === key ? 'selected' : ''} ${id === today ? 'today' : ''}`;
     const logged = state.goals.filter(g => state.log[id]?.[g.id]).map(g => `${g.name} ${LEVELS[state.log[id][g.id]][0]}`);
     cell.setAttribute('aria-label', [d, ...logged].join(', '));
     cells.push(cell);
