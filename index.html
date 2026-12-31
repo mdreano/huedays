@@ -22,8 +22,11 @@
   #month button { padding: 2px; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 10px; }
   #month button.selected { border-color: #eceef5; }
   #month button.today span:first-child { text-decoration: underline; }
-  .marks { display: grid; grid-template-columns: repeat(3, 10px); gap: 2px; }
-  .marks svg { width: 10px; height: 10px; }
+  #month svg { width: 22px; height: 22px; margin-bottom: 4px; }
+  #tabs { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 12px; }
+  #tabs button { display: flex; align-items: center; gap: 6px; font-size: 14px; color: #777d99; }
+  #tabs button[aria-pressed="true"] { color: #eceef5; border-color: #eceef5; }
+  #tabs svg { width: 12px; }
   #date { display: block; margin: 18px auto 8px; padding: 8px 12px; }
   .goal { display: flex; gap: 6px; margin-bottom: 6px; }
   .goal .name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; text-align: left; }
@@ -51,6 +54,7 @@
     <h1 id="title"></h1>
     <button id="next" aria-label="Next month">▶</button>
   </header>
+  <div id="tabs" role="group" aria-label="Goal shown in the calendar"></div>
   <div id="month"></div>
   <input id="date" type="date" aria-label="Selected date">
   <div id="goals"></div>
@@ -138,7 +142,7 @@ function load() {
 
 let state = load();
 let selected = new Date();
-let editing = null, shape = 0;
+let editing = null, shape = 0, viewed = null;
 
 function save() {
   localStorage.setItem(KEY, JSON.stringify(state));
@@ -151,16 +155,23 @@ function render() {
   $('date').value = key;
   $('date').max = today;
 
+  const view = state.goals.find(g => g.id === viewed) || state.goals[0];
+  $('tabs').replaceChildren(...state.goals.map(g => {
+    const tab = el('button', { onclick: () => { viewed = g.id; render(); } }, icon(g.shape), g.name);
+    tab.setAttribute('aria-pressed', g === view);
+    return tab;
+  }));
+
   const cells = [...'MTWTFSS'].map(d => el('b', { textContent: d }));
   const blanks = (new Date(y, m, 1).getDay() + 6) % 7;
   for (let i = 0; i < blanks; i++) cells.push(el('span'));
   for (let d = 1; d <= new Date(y, m + 1, 0).getDate(); d++) {
-    const date = new Date(y, m, d), id = iso(date), day = state.log[id] || {};
-    const marks = el('span', { className: 'marks' },
-      ...state.goals.map(g => icon(g.shape, LEVELS[day[g.id]]?.[1] || EMPTY)));
-    const cell = el('button', { onclick: () => { selected = date; render(); } }, el('span', { textContent: d }), marks);
+    const date = new Date(y, m, d), id = iso(date);
+    const level = view && LEVELS[state.log[id]?.[view.id]];
+    const cell = el('button', { onclick: () => { selected = date; render(); } }, el('span', { textContent: d }));
+    if (view) cell.append(icon(view.shape, level?.[1] || EMPTY));
     cell.className = `${id === key ? 'selected' : ''} ${id === today ? 'today' : ''}`;
-    cell.setAttribute('aria-label', [d, ...state.goals.filter(g => day[g.id]).map(g => `${g.name} ${LEVELS[day[g.id]][0]}`)].join(', '));
+    cell.setAttribute('aria-label', level ? `${d}, ${view.name} ${level[0]}` : d);
     cells.push(cell);
   }
   $('month').replaceChildren(...cells);
