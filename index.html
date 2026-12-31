@@ -21,7 +21,7 @@
   #month { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; max-width: 360px; margin: 14px auto 0; }
   #month b { text-align: center; font-size: 12px; color: var(--muted); }
   /* The middle square is the selected goal, the strip on its right shows the other goals. */
-  #month button { aspect-ratio: 1; min-width: 0; padding: 0; border: 0; border-radius: 4px; position: relative; background: none; }
+  #month button { aspect-ratio: 1; min-width: 0; padding: 0; border: 0; border-radius: 4px; position: relative; background: none; user-select: none; touch-action: manipulation; }
   #month button::before { content: ''; position: absolute; inset: 0 var(--side, 0) 0 0; background: var(--c); border-radius: 4px; }
   #month button.others { aspect-ratio: 5 / 4; background: var(--strip) right / 15% 100% no-repeat; }
   #month button.others::before { --side: 20%; }
@@ -210,6 +210,16 @@ function strip(goals, day) {
   return `linear-gradient(${stops.join(', ')})`;
 }
 
+// Cycles: empty, then each of the goal's colors, then empty again. Future days stay empty.
+function cycle(goal, date) {
+  if (date > iso(new Date())) return;
+  const next = ((state.log[date]?.[goal.id] || 0) + 1) % (colorsOf(goal).length + 1);
+  const day = state.log[date] ||= {};
+  if (next) day[goal.id] = next; else delete day[goal.id];
+  if (!Object.keys(day).length) delete state.log[date];
+  save();
+}
+
 function render() {
   const y = selected.getFullYear(), m = selected.getMonth(), key = iso(selected), today = iso(new Date());
   $('title').textContent = selected.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
@@ -224,7 +234,11 @@ function render() {
   for (let d = 1; d <= new Date(y, m + 1, 0).getDate(); d++) {
     const date = new Date(y, m, d), id = iso(date);
     const color = view && colorsOf(view)[state.log[id]?.[view.id] - 1];
-    const cell = el('button', { onclick: () => { selected = date; render(); } });
+    const cell = el('button', { onclick: () => {
+      if (view && id === iso(selected)) return cycle(view, id);
+      selected = date;
+      render();
+    } });
     cell.style.setProperty('--c', color || EMPTY);
     if (others.length) cell.style.setProperty('--strip', strip(others, state.log[id]));
     cell.className = `${others.length ? 'others' : ''} ${id === key ? 'selected' : ''} ${id === today ? 'today' : ''}`;
@@ -255,13 +269,7 @@ function render() {
         viewed = g.id;
         return render();
       }
-      if (key > today) return;
-      // Cycles: empty, then each of the goal's colors, then empty again.
-      const next = ((level || 0) + 1) % (colorsOf(g).length + 1);
-      const day = state.log[key] ||= {};
-      if (next) day[g.id] = next; else delete day[g.id];
-      if (!Object.keys(day).length) delete state.log[key];
-      save();
+      cycle(g, key);
     };
     tile.setAttribute('aria-pressed', g === view);
     return tile;
@@ -269,7 +277,7 @@ function render() {
   $('hint').textContent = editMode ? 'Tap a goal to edit it'
     : !view ? 'Add your first goal'
     : key > today ? `Showing ${label(view)}`
-    : `Tap ${label(view)} again to change its color`;
+    : `Tap the day or ${label(view)} again to change its color`;
 }
 
 function edit(goal) {
