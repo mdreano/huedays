@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#faf6ee">
-<title>Habit Pixels</title>
+<title>Huedays</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <style>
@@ -371,7 +371,7 @@ $('next').onclick = () => shift(1);
 $('export').onclick = () => {
   const a = el('a', {
     href: URL.createObjectURL(new Blob([JSON.stringify(state)], { type: 'application/json' })),
-    download: `habit-pixels-${iso(new Date())}.json`,
+    download: `huedays-${iso(new Date())}.json`,
   });
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
@@ -388,7 +388,7 @@ $('file').onchange = async e => {
     state = withEmojis(restored);
     save();
   } catch {
-    alert('This file is not a Habit Pixels backup.');
+    alert('This file is not a Huedays backup.');
   }
 };
 

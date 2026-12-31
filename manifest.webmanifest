@@ -1,6 +1,6 @@
 {
-  "name": "Habit Pixels",
-  "short_name": "Habits",
+  "name": "Huedays",
+  "short_name": "Huedays",
   "start_url": ".",
   "display": "standalone",
   "background_color": "#faf6ee",
