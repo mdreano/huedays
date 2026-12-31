@@ -25,14 +25,16 @@
   #tabs button { font-size: 14px; color: #777d99; }
   #tabs button[aria-pressed="true"] { color: #eceef5; border-color: #eceef5; }
   #date { display: block; margin: 18px auto 8px; padding: 8px 12px; }
-  .goal { display: flex; gap: 6px; margin-bottom: 6px; }
-  .goal .name { flex: 1; min-width: 0; text-align: left; }
-  .goal .level { width: 52px; height: 48px; display: grid; place-items: center; }
-  .goal .level i { width: 18px; height: 18px; background: var(--c); opacity: .45; }
-  .goal .level[aria-pressed="true"] { border-color: var(--c); background: var(--c); }
-  .goal .level[aria-pressed="true"] i { background: #11131c; opacity: 1; }
-  #add, footer button { font-size: 14px; }
-  #add { width: 100%; }
+  #goals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; max-width: 320px; margin: 0 auto; }
+  #goals button { aspect-ratio: 1; min-width: 0; padding: 2px; border: 0; background: var(--c); font-size: 12px; user-select: none; touch-action: manipulation; }
+  #goals button.logged { color: #11131c; font-weight: bold; }
+  #goals button:disabled { opacity: .3; }
+  #goals.editing button { outline: 2px dashed #eceef5; outline-offset: -4px; }
+  #goals span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  #goals .icon { font-size: 28px; }
+  .tools { display: flex; gap: 6px; justify-content: center; margin-top: 10px; }
+  .tools button, footer button { font-size: 14px; }
+  #edit-mode[aria-pressed="true"] { border-color: #eceef5; }
   footer { display: flex; gap: 8px; justify-content: center; margin-top: 28px; }
   dialog { background: #11131c; color: inherit; border: 2px solid #2b2f45; width: min(300px, 85vw); }
   dialog input { width: 100%; box-sizing: border-box; padding: 8px; }
@@ -54,7 +56,10 @@
   <div id="month"></div>
   <input id="date" type="date" aria-label="Selected date">
   <div id="goals"></div>
-  <button id="add">+ Add goal</button>
+  <div class="tools">
+    <button id="add">+ Add goal</button>
+    <button id="edit-mode" aria-pressed="false">✎ Edit</button>
+  </div>
   <footer>
     <button id="export">Save backup</button>
     <button id="import">Restore backup</button>
@@ -131,7 +136,7 @@ function withEmojis(s) {
 
 let state = withEmojis(load());
 let selected = new Date();
-let editing = null, viewed = null;
+let editing = null, viewed = null, editMode = false;
 
 function save() {
   localStorage.setItem(KEY, JSON.stringify(state));
@@ -165,24 +170,30 @@ function render() {
   }
   $('month').replaceChildren(...cells);
 
+  $('edit-mode').setAttribute('aria-pressed', editMode);
+  $('goals').className = editMode ? 'editing' : '';
   $('goals').replaceChildren(...state.goals.map(g => {
-    const name = el('button', { className: 'name', title: 'Edit goal', textContent: label(g), onclick: () => edit(g) });
-    const levels = [1, 2, 3].map(level => {
-      const [label, color] = LEVELS[level];
-      const on = state.log[key]?.[g.id] === level;
-      const button = el('button', { className: 'level', disabled: key > today }, el('i'));
-      button.style.setProperty('--c', color);
-      button.setAttribute('aria-label', `${g.name}: ${label}`);
-      button.setAttribute('aria-pressed', on);
-      button.onclick = () => {
-        const day = state.log[key] ||= {};
-        if (on) delete day[g.id]; else day[g.id] = level;
-        if (!Object.keys(day).length) delete state.log[key];
-        save();
-      };
-      return button;
-    });
-    return el('div', { className: 'goal' }, name, ...levels);
+    const level = state.log[key]?.[g.id];
+    const tile = el('button', { className: level ? 'logged' : '', disabled: !editMode && key > today },
+      el('span', { className: 'icon', textContent: g.emoji || [...g.name][0] }),
+      el('span', { textContent: g.name }));
+    tile.style.setProperty('--c', LEVELS[level]?.[1] || EMPTY);
+    tile.setAttribute('aria-label', editMode ? `Edit ${g.name}` : `${g.name}: ${LEVELS[level]?.[0] || 'not logged'}`);
+    tile.onclick = () => {
+      if (editMode) {
+        editMode = false;
+        render();
+        return edit(g);
+      }
+      viewed = g.id;
+      // Cycles: empty, good, so-so, bad, empty.
+      const next = ((level || 0) + 1) % LEVELS.length;
+      const day = state.log[key] ||= {};
+      if (next) day[g.id] = next; else delete day[g.id];
+      if (!Object.keys(day).length) delete state.log[key];
+      save();
+    };
+    return tile;
   }));
 }
 
@@ -217,6 +228,7 @@ function submit() {
 }
 
 $('add').onclick = () => edit(null);
+$('edit-mode').onclick = () => { editMode = !editMode; render(); };
 $('ok').onclick = submit;
 $('name').onkeydown = $('emoji').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } };
 $('remove').onclick = () => {
