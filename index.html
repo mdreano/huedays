@@ -273,10 +273,24 @@ function cycle(goal, date) {
 // The Monday of the week containing a date.
 const monday = d => new Date(d.getFullYear(), d.getMonth(), d.getDate() - (d.getDay() + 6) % 7);
 
+// Keep pressed buttons attached so a redraw cannot cancel their click.
+function placeNodes(parent, nodes) {
+  const retained = new Set(nodes);
+  for (const child of [...parent.children]) {
+    if (!retained.has(child)) child.remove();
+  }
+  nodes.forEach((node, i) => {
+    if (parent.children[i] !== node) parent.insertBefore(node, parent.children[i] || null);
+  });
+  while (parent.children.length > nodes.length) parent.lastElementChild.remove();
+}
+
 function dayCell(date, view, others) {
   const id = iso(date), key = iso(selected);
   const color = view && colorsOf(view)[state.log[id]?.[view.id] - 1];
-  const cell = el('button', { onclick: () => {
+  const cell = $('month').querySelector(`[data-date="${id}"]`) || el('button');
+  cell.dataset.date = id;
+  cell.onclick = () => {
     // Year pixels are too small to edit safely, so they open the month instead.
     if (mode === 'year') {
       selected = date;
@@ -285,13 +299,15 @@ function dayCell(date, view, others) {
     if (view && id === iso(selected)) return cycle(view, id);
     selected = date;
     render();
-  } });
+  };
   cell.style.setProperty('--c', color || EMPTY);
   if (view && id === key && mode !== 'year') {
-    const icon = el('span', { textContent: view.emoji || [...view.name][0] });
-    if (color) icon.style.color = textOn(color);
-    cell.append(icon);
-  }
+    const icon = cell.querySelector('span') || el('span');
+    const text = view.emoji || [...view.name][0];
+    if (icon.textContent !== text) icon.textContent = text;
+    icon.style.color = color ? textOn(color) : '';
+    if (!icon.parentNode) cell.append(icon);
+  } else cell.querySelector('span')?.remove();
   if (others.length) cell.style.setProperty('--strip', strip(others, state.log[id]));
   cell.className = `${others.length ? 'others' : ''} ${id === key ? 'selected' : ''} ${id === iso(new Date()) ? 'today' : ''}`;
   const logged = state.goals.filter(g => state.log[id]?.[g.id]).map(g => `${g.name} color ${state.log[id][g.id]}`);
@@ -335,19 +351,23 @@ function render() {
   const view = state.goals.find(g => g.id === viewed) || state.goals[0];
   const others = state.goals.filter(g => g !== view);
   $('month').className = mode;
-  $('month').replaceChildren(...calendar(view, others));
+  placeNodes($('month'), calendar(view, others));
   for (const b of $('views').children) b.setAttribute('aria-pressed', b.value === mode);
 
   $('undo').disabled = !undos.length;
   $('edit-mode').setAttribute('aria-pressed', editMode);
   $('goals').className = editMode ? 'editing' : '';
-  $('goals').replaceChildren(...state.goals.map(g => {
+  placeNodes($('goals'), state.goals.map(g => {
     const level = state.log[key]?.[g.id];
-    const tile = el('button', { className: level ? 'logged' : '' },
-      el('span', { className: 'icon', textContent: g.emoji || [...g.name][0] }),
-      el('span', { textContent: g.name }));
+    const tile = $('goals').querySelector(`[data-goal="${g.id}"]`) || el('button', {},
+      el('span', { className: 'icon' }), el('span'));
+    tile.dataset.goal = g.id;
+    tile.className = level ? 'logged' : '';
+    [g.emoji || [...g.name][0], g.name].forEach((text, i) => {
+      if (tile.children[i].textContent !== text) tile.children[i].textContent = text;
+    });
     tile.style.setProperty('--c', colorsOf(g)[level - 1] || EMPTY);
-    if (level) tile.style.color = textOn(colorsOf(g)[level - 1]);
+    tile.style.color = level ? textOn(colorsOf(g)[level - 1]) : '';
     tile.setAttribute('aria-label', editMode ? `Edit ${g.name}` : `${g.name}: ${level ? `color ${level}` : 'not logged'}`);
     tile.onclick = () => {
       if (editMode) {
@@ -368,7 +388,7 @@ function render() {
   $('hint').textContent = editMode ? 'Tap a goal to edit it'
     : !view ? 'Add your first goal'
     : mode === 'year' ? `${label(view)}: tap a pixel to open its month`
-    : key > today ? `Showing ${label(view)}`
+    : key > today ? 'Future date: select today or an earlier day to log'
     : `Tap the day or ${label(view)} again to change its color`;
 }
 
@@ -531,12 +551,15 @@ setTheme(localStorage.getItem(THEME_KEY));
 
 // Reopening the app on a new day should land on that day.
 let openedOn = iso(new Date());
-document.addEventListener('visibilitychange', () => {
+function refreshDay() {
   if (document.hidden || openedOn === iso(new Date())) return;
   openedOn = iso(new Date());
   selected = new Date();
   render();
-});
+}
+document.addEventListener('visibilitychange', refreshDay);
+window.addEventListener('focus', refreshDay);
+setInterval(refreshDay, 30000);
 
 navigator.storage?.persist?.();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
