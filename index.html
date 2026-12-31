@@ -28,6 +28,10 @@
   #month button.today::after { content: ''; position: absolute; inset: 0 var(--dot-side, 0) 0 0; margin: auto; width: 6px; height: 6px; background: var(--fg); box-shadow: 0 0 0 2px var(--bg); }
   #month button.others.today::after { --dot-side: 20%; }
   #month button.selected { outline: 2px solid var(--fg); outline-offset: 1px; }
+  /* The emoji of the goal that a tap will change, over the middle square. */
+  #month button span { position: absolute; inset: 0; display: grid; place-items: center; font-size: 22px; line-height: 1; }
+  #month button.others span { right: 20%; }
+  #month button.selected::after { display: none; }
   #hint { margin: 10px 0 0; text-align: center; font-size: 12px; color: var(--muted); }
   #date { display: block; margin: 18px auto 8px; padding: 8px 12px; }
   #goals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; max-width: 320px; margin: 0 auto; }
@@ -260,6 +264,11 @@ function render() {
       render();
     } });
     cell.style.setProperty('--c', color || EMPTY);
+    if (view && id === key) {
+      const icon = el('span', { textContent: view.emoji || [...view.name][0] });
+      if (color) icon.style.color = textOn(color);
+      cell.append(icon);
+    }
     if (others.length) cell.style.setProperty('--strip', strip(others, state.log[id]));
     cell.className = `${others.length ? 'others' : ''} ${id === key ? 'selected' : ''} ${id === today ? 'today' : ''}`;
     const logged = state.goals.filter(g => state.log[id]?.[g.id]).map(g => `${g.name} color ${state.log[id][g.id]}`);
