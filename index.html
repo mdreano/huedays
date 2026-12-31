@@ -18,6 +18,14 @@
   header { display: flex; justify-content: space-between; align-items: center; }
   header button { width: 48px; height: 44px; }
   h1 { font-size: 18px; margin: 0; }
+  #views { display: flex; justify-content: center; gap: 4px; margin-top: 10px; }
+  #views button { font-size: 13px; padding: 4px 14px; }
+  #views button[aria-pressed="true"] { border-color: var(--fg); font-weight: bold; }
+  /* Year view: one row per day, one column per month. */
+  #month.year { grid-template-columns: 18px repeat(12, 1fr); gap: 2px; }
+  #month.year b { font-size: 10px; line-height: 13px; }
+  #month.year button { aspect-ratio: auto; height: 13px; border-radius: 2px; }
+  #month.year button::before { border-radius: 2px; }
   #month { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; max-width: 360px; margin: 14px auto 0; }
   #month b { text-align: center; font-size: 12px; color: var(--muted); }
   /* The middle square is the selected goal, the strip on its right shows the other goals. */
@@ -71,6 +79,11 @@
     <h1 id="title"></h1>
     <button id="next" aria-label="Next month">▶</button>
   </header>
+  <div id="views" role="group" aria-label="Calendar view">
+    <button value="week">Week</button>
+    <button value="month">Month</button>
+    <button value="year">Year</button>
+  </div>
   <div id="month"></div>
   <input id="date" type="date" aria-label="Selected date">
   <div id="goals" role="group" aria-label="Goals"></div>
@@ -197,6 +210,8 @@ function withEmojis(s) {
 let state = withEmojis(load());
 let selected = new Date();
 let editing = null, viewed = null, editMode = false, draft = [];
+const MODE_KEY = 'habit-pixels-mode';
+let mode = ['week', 'year'].find(v => v === localStorage.getItem(MODE_KEY)) || 'month';
 // Earlier versions of the history, kept until the app is closed.
 const undos = [];
 let saved = JSON.stringify(state);
@@ -244,38 +259,73 @@ function cycle(goal, date) {
   save();
 }
 
+// The Monday of the week containing a date.
+const monday = d => new Date(d.getFullYear(), d.getMonth(), d.getDate() - (d.getDay() + 6) % 7);
+
+function dayCell(date, view, others) {
+  const id = iso(date), key = iso(selected);
+  const color = view && colorsOf(view)[state.log[id]?.[view.id] - 1];
+  const cell = el('button', { onclick: () => {
+    // Year pixels are too small to edit safely, so they open the month instead.
+    if (mode === 'year') {
+      selected = date;
+      return setMode('month');
+    }
+    if (view && id === iso(selected)) return cycle(view, id);
+    selected = date;
+    render();
+  } });
+  cell.style.setProperty('--c', color || EMPTY);
+  if (view && id === key && mode !== 'year') {
+    const icon = el('span', { textContent: view.emoji || [...view.name][0] });
+    if (color) icon.style.color = textOn(color);
+    cell.append(icon);
+  }
+  if (others.length) cell.style.setProperty('--strip', strip(others, state.log[id]));
+  cell.className = `${others.length ? 'others' : ''} ${id === key ? 'selected' : ''} ${id === iso(new Date()) ? 'today' : ''}`;
+  const logged = state.goals.filter(g => state.log[id]?.[g.id]).map(g => `${g.name} color ${state.log[id][g.id]}`);
+  cell.setAttribute('aria-label', [date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' }), ...logged].join(', '));
+  return cell;
+}
+
+const short = d => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+
+function calendar(view, others) {
+  const y = selected.getFullYear(), m = selected.getMonth();
+  if (mode === 'year') {
+    $('title').textContent = y;
+    const cells = [el('b'), ...[...'JFMAMJJASOND'].map(t => el('b', { textContent: t }))];
+    for (let d = 1; d <= 31; d++) {
+      cells.push(el('b', { textContent: d }));
+      for (let month = 0; month < 12; month++) {
+        const date = new Date(y, month, d);
+        cells.push(date.getMonth() === month ? dayCell(date, view, []) : el('span'));
+      }
+    }
+    return cells;
+  }
+  const start = monday(selected);
+  const days = mode === 'week'
+    ? [...'MTWTFSS'].map((_, i) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + i))
+    : Array.from({ length: new Date(y, m + 1, 0).getDate() }, (_, i) => new Date(y, m, i + 1));
+  $('title').textContent = mode === 'week'
+    ? `${short(days[0])} – ${short(days[6])} ${days[6].getFullYear()}`
+    : selected.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+  const heads = [...'MTWTFSS'].map((t, i) => el('b', { textContent: mode === 'week' ? `${t} ${days[i].getDate()}` : t }));
+  const blanks = mode === 'month' ? (days[0].getDay() + 6) % 7 : 0;
+  return [...heads, ...Array.from({ length: blanks }, () => el('span')), ...days.map(d => dayCell(d, view, others))];
+}
+
 function render() {
-  const y = selected.getFullYear(), m = selected.getMonth(), key = iso(selected), today = iso(new Date());
-  $('title').textContent = selected.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+  const key = iso(selected), today = iso(new Date());
   $('date').value = key;
   $('date').max = today;
 
   const view = state.goals.find(g => g.id === viewed) || state.goals[0];
   const others = state.goals.filter(g => g !== view);
-  const cells = [...'MTWTFSS'].map(d => el('b', { textContent: d }));
-  const blanks = (new Date(y, m, 1).getDay() + 6) % 7;
-  for (let i = 0; i < blanks; i++) cells.push(el('span'));
-  for (let d = 1; d <= new Date(y, m + 1, 0).getDate(); d++) {
-    const date = new Date(y, m, d), id = iso(date);
-    const color = view && colorsOf(view)[state.log[id]?.[view.id] - 1];
-    const cell = el('button', { onclick: () => {
-      if (view && id === iso(selected)) return cycle(view, id);
-      selected = date;
-      render();
-    } });
-    cell.style.setProperty('--c', color || EMPTY);
-    if (view && id === key) {
-      const icon = el('span', { textContent: view.emoji || [...view.name][0] });
-      if (color) icon.style.color = textOn(color);
-      cell.append(icon);
-    }
-    if (others.length) cell.style.setProperty('--strip', strip(others, state.log[id]));
-    cell.className = `${others.length ? 'others' : ''} ${id === key ? 'selected' : ''} ${id === today ? 'today' : ''}`;
-    const logged = state.goals.filter(g => state.log[id]?.[g.id]).map(g => `${g.name} color ${state.log[id][g.id]}`);
-    cell.setAttribute('aria-label', [d, ...logged].join(', '));
-    cells.push(cell);
-  }
-  $('month').replaceChildren(...cells);
+  $('month').className = mode;
+  $('month').replaceChildren(...calendar(view, others));
+  for (const b of $('views').children) b.setAttribute('aria-pressed', b.value === mode);
 
   $('undo').disabled = !undos.length;
   $('edit-mode').setAttribute('aria-pressed', editMode);
@@ -306,6 +356,7 @@ function render() {
   }));
   $('hint').textContent = editMode ? 'Tap a goal to edit it'
     : !view ? 'Add your first goal'
+    : mode === 'year' ? `${label(view)}: tap a pixel to open its month`
     : key > today ? `Showing ${label(view)}`
     : `Tap the day or ${label(view)} again to change its color`;
 }
@@ -399,13 +450,27 @@ $('date').onchange = e => {
   render();
 };
 
+const periodOf = d => mode === 'week' ? iso(monday(d)) : iso(d).slice(0, mode === 'month' ? 7 : 4);
+
 function shift(step) {
-  selected = new Date(selected.getFullYear(), selected.getMonth() + step, 1);
-  if (iso(selected).slice(0, 7) === iso(new Date()).slice(0, 7)) selected = new Date();
+  const y = selected.getFullYear(), m = selected.getMonth(), start = monday(selected);
+  selected = mode === 'week' ? new Date(start.getFullYear(), start.getMonth(), start.getDate() + 7 * step)
+    : mode === 'month' ? new Date(y, m + step, 1)
+    : new Date(y + step, 0, 1);
+  if (periodOf(selected) === periodOf(new Date())) selected = new Date();
   render();
 }
 $('prev').onclick = () => shift(-1);
 $('next').onclick = () => shift(1);
+
+function setMode(next) {
+  mode = next;
+  localStorage.setItem(MODE_KEY, mode);
+  $('prev').setAttribute('aria-label', `Previous ${mode}`);
+  $('next').setAttribute('aria-label', `Next ${mode}`);
+  render();
+}
+for (const b of $('views').children) b.onclick = () => setMode(b.value);
 
 $('export').onclick = () => {
   const a = el('a', {
