@@ -45,6 +45,10 @@
   #emojis button { padding: 6px 0; font-size: 20px; }
   #emojis button[aria-pressed="true"] { border-color: #eceef5; }
   .label { margin: 12px 0 6px; font-size: 12px; color: #777d99; }
+  #palettes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  #palettes button { padding: 4px; font-size: 12px; }
+  #palettes button[aria-pressed="true"] { border-color: #eceef5; }
+  #palettes i { display: block; height: 14px; margin-bottom: 3px; background: var(--stripes); }
   #colors { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
   dialog #colors input { height: 40px; padding: 2px; cursor: pointer; }
   .actions { display: flex; gap: 6px; justify-content: flex-end; margin-top: 12px; }
@@ -76,6 +80,8 @@
       <input id="name" placeholder="Goal name" aria-label="Goal name" maxlength="20" autocomplete="off">
       <div id="emojis" role="group" aria-label="Emoji"></div>
       <input id="emoji" placeholder="Or type any emoji" aria-label="Goal emoji" autocomplete="off">
+      <p class="label">Palettes</p>
+      <div id="palettes" role="group" aria-label="Color palettes"></div>
       <p class="label">Colors, in tap order. Tap one to change it.</p>
       <div id="colors"></div>
       <div class="tools">
@@ -94,6 +100,15 @@
 const DEFAULT_COLORS = ['#4ade80', '#fb923c', '#ef4444'];
 const EXTRA_COLORS = ['#38bdf8', '#a78bfa', '#facc15', '#f472b6', '#f8fafc'];
 const MAX_COLORS = DEFAULT_COLORS.length + EXTRA_COLORS.length;
+// Each palette is listed in tap order.
+const PALETTES = [
+  ['Traffic', DEFAULT_COLORS],
+  ['Done', ['#4ade80']],
+  ['5 steps', ['#22c55e', '#a3e635', '#facc15', '#fb923c', '#ef4444']],
+  ['Greens', ['#bbf7d0', '#4ade80', '#16a34a', '#166534']],
+  ['Ocean', ['#bae6fd', '#38bdf8', '#2563eb', '#1e3a8a']],
+  ['Candy', ['#f9a8d4', '#a78bfa', '#38bdf8']],
+];
 // A logged value is the 1-based position of a color in its goal's list.
 const colorsOf = g => g.colors || DEFAULT_COLORS;
 const textOn = hex => {
@@ -252,13 +267,23 @@ function edit(goal) {
 
 function renderColors() {
   $('colors').replaceChildren(...draft.map((color, i) => {
-    const input = el('input', { type: 'color', value: color, oninput: e => { draft[i] = e.target.value; } });
+    const input = el('input', { type: 'color', value: color, oninput: e => { draft[i] = e.target.value; markPalette(); } });
     input.setAttribute('aria-label', `Color ${i + 1}`);
     return input;
   }));
   $('less').disabled = draft.length === 1;
   $('more').disabled = draft.length === MAX_COLORS;
+  markPalette();
 }
+function markPalette() {
+  PALETTES.forEach(([, colors], i) => $('palettes').children[i].setAttribute('aria-pressed', String(colors) === String(draft)));
+}
+$('palettes').append(...PALETTES.map(([name, colors]) => {
+  const swatch = el('i');
+  const stops = colors.map((c, i) => `${c} ${i * 100 / colors.length}% ${(i + 1) * 100 / colors.length}%`);
+  swatch.style.setProperty('--stripes', `linear-gradient(90deg, ${stops.join(', ')})`);
+  return el('button', { type: 'button', onclick: () => { draft = [...colors]; renderColors(); } }, swatch, name);
+}));
 $('less').onclick = () => { draft.pop(); renderColors(); };
 $('more').onclick = () => {
   draft.push([...EXTRA_COLORS, ...DEFAULT_COLORS].find(c => !draft.includes(c)));
