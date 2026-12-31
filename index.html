@@ -21,14 +21,12 @@
   #month button { aspect-ratio: 1; min-width: 0; padding: 0; border: 0; background: var(--c); }
   #month button.today { box-shadow: inset 0 0 0 4px #11131c; }
   #month button.selected { outline: 2px solid #eceef5; }
-  #tabs { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 12px; }
-  #tabs button { font-size: 14px; color: #777d99; }
-  #tabs button[aria-pressed="true"] { color: #eceef5; border-color: #eceef5; }
+  #hint { margin: 10px 0 0; text-align: center; font-size: 12px; color: #777d99; }
   #date { display: block; margin: 18px auto 8px; padding: 8px 12px; }
   #goals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; max-width: 320px; margin: 0 auto; }
   #goals button { aspect-ratio: 1; min-width: 0; padding: 2px; border: 0; background: var(--c); font-size: 12px; user-select: none; touch-action: manipulation; }
   #goals button.logged { color: #11131c; font-weight: bold; }
-  #goals button:disabled { opacity: .3; }
+  #goals button[aria-pressed="true"] { outline: 3px solid #eceef5; }
   #goals.editing button { outline: 2px dashed #eceef5; outline-offset: -4px; }
   #goals span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   #goals .icon { font-size: 28px; }
@@ -52,10 +50,10 @@
     <h1 id="title"></h1>
     <button id="next" aria-label="Next month">▶</button>
   </header>
-  <div id="tabs" role="group" aria-label="Goal shown in the calendar"></div>
   <div id="month"></div>
   <input id="date" type="date" aria-label="Selected date">
-  <div id="goals"></div>
+  <div id="goals" role="group" aria-label="Goals"></div>
+  <p id="hint" aria-live="polite"></p>
   <div class="tools">
     <button id="add">+ Add goal</button>
     <button id="edit-mode" aria-pressed="false">✎ Edit</button>
@@ -150,12 +148,6 @@ function render() {
   $('date').max = today;
 
   const view = state.goals.find(g => g.id === viewed) || state.goals[0];
-  $('tabs').replaceChildren(...state.goals.map(g => {
-    const tab = el('button', { onclick: () => { viewed = g.id; render(); } }, label(g));
-    tab.setAttribute('aria-pressed', g === view);
-    return tab;
-  }));
-
   const cells = [...'MTWTFSS'].map(d => el('b', { textContent: d }));
   const blanks = (new Date(y, m, 1).getDay() + 6) % 7;
   for (let i = 0; i < blanks; i++) cells.push(el('span'));
@@ -174,7 +166,7 @@ function render() {
   $('goals').className = editMode ? 'editing' : '';
   $('goals').replaceChildren(...state.goals.map(g => {
     const level = state.log[key]?.[g.id];
-    const tile = el('button', { className: level ? 'logged' : '', disabled: !editMode && key > today },
+    const tile = el('button', { className: level ? 'logged' : '' },
       el('span', { className: 'icon', textContent: g.emoji || [...g.name][0] }),
       el('span', { textContent: g.name }));
     tile.style.setProperty('--c', LEVELS[level]?.[1] || EMPTY);
@@ -185,7 +177,12 @@ function render() {
         render();
         return edit(g);
       }
-      viewed = g.id;
+      // The first tap only shows the goal, so browsing never changes history.
+      if (g !== view) {
+        viewed = g.id;
+        return render();
+      }
+      if (key > today) return;
       // Cycles: empty, good, so-so, bad, empty.
       const next = ((level || 0) + 1) % LEVELS.length;
       const day = state.log[key] ||= {};
@@ -193,8 +190,13 @@ function render() {
       if (!Object.keys(day).length) delete state.log[key];
       save();
     };
+    tile.setAttribute('aria-pressed', g === view);
     return tile;
   }));
+  $('hint').textContent = editMode ? 'Tap a goal to edit it'
+    : !view ? 'Add your first goal'
+    : key > today ? `Showing ${label(view)}`
+    : `Tap ${label(view)} again to change its color`;
 }
 
 function edit(goal) {
@@ -222,7 +224,10 @@ function submit() {
   const emoji = $('emoji').value;
   if (editing) Object.assign(editing, { name, emoji });
   // Timestamp ids are never reused, so a new goal can't inherit old history.
-  else state.goals.push({ id: Date.now(), name, emoji });
+  else {
+    viewed = Date.now();
+    state.goals.push({ id: viewed, name, emoji });
+  }
   $('editor').close();
   save();
 }
