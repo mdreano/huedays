@@ -52,10 +52,10 @@
   .tools { display: flex; gap: 6px; justify-content: center; margin-top: 10px; }
   .tools button, footer button { font-size: 14px; }
   #edit-mode[aria-pressed="true"] { border-color: var(--fg); }
-  #themes { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; max-width: 360px; margin: 28px auto 0; }
-  #themes button { padding: 8px 0; font-size: 11px; }
+  #themes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  #themes button { padding: 8px 0; font-size: 12px; }
   #themes button[aria-pressed="true"] { border-color: var(--fg); font-weight: bold; }
-  footer { display: flex; gap: 8px; justify-content: center; margin-top: 12px; }
+  footer { display: flex; flex-direction: column; gap: 6px; }
   dialog { background: var(--bg); color: inherit; border: 2px solid var(--line); border-radius: 10px; width: min(300px, 85vw); }
   dialog input { width: 100%; box-sizing: border-box; padding: 8px; }
   #emojis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; margin: 10px 0 4px; }
@@ -92,13 +92,23 @@
     <button id="undo" disabled>↶ Undo</button>
     <button id="add">+ Add goal</button>
     <button id="edit-mode" aria-pressed="false">✎ Edit</button>
+    <button id="open-settings" aria-label="Settings">⚙️</button>
   </div>
-  <div id="themes" role="group" aria-label="Theme"></div>
-  <footer>
-    <button id="export">Save backup</button>
-    <button id="import">Restore backup</button>
-    <input id="file" type="file" accept=".json,application/json" hidden>
-  </footer>
+  <dialog id="settings">
+    <form method="dialog">
+      <p class="label">Theme</p>
+      <div id="themes" role="group" aria-label="Theme"></div>
+      <p class="label">Backup</p>
+      <footer>
+        <button id="export" type="button">Save backup</button>
+        <button id="import" type="button">Restore backup</button>
+        <input id="file" type="file" accept=".json,application/json" hidden>
+      </footer>
+      <div class="actions">
+        <button>Close</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="editor">
     <form method="dialog">
       <input id="name" placeholder="Goal name" aria-label="Goal name" maxlength="20" autocomplete="off">
@@ -430,6 +440,7 @@ function submit() {
 }
 
 $('undo').onclick = undo;
+$('open-settings').onclick = () => $('settings').showModal();
 $('add').onclick = () => edit(null);
 $('edit-mode').onclick = () => { editMode = !editMode; render(); };
 $('ok').onclick = submit;
@@ -491,6 +502,7 @@ $('file').onchange = async e => {
     if (!confirm('Replace your current history with this backup?')) return;
     state = withEmojis(restored);
     save();
+    $('settings').close();
   } catch {
     alert('This file is not a Huedays backup.');
   }
