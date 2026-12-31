@@ -79,15 +79,16 @@ test('switching goals selects first, then calendar taps edit only that goal', as
   expect(logged).toEqual({ 2: 1 });
 });
 
-test('future dates stay empty; past dates select before cycling', async ({ page }) => {
+test('future dates plan instead of logging; past dates select before cycling', async ({ page }) => {
   const future = page.locator('#month button').nth(1);
   await future.click();
   await future.click();
-  expect(await page.evaluate(() => localStorage.getItem('habit-pixels'))).toBeNull();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('habit-pixels')).log)).toEqual({});
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('habit-pixels')).plans['2027-01-02'])).toEqual({ 1: true });
   await page.getByRole('button', { name: 'Previous month' }).click();
   const past = page.locator('#month button').nth(1);
   await past.click();
-  expect(await page.evaluate(() => localStorage.getItem('habit-pixels'))).toBeNull();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('habit-pixels')).log)).toEqual({});
   await past.click();
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('habit-pixels')).log['2026-12-02'])).toEqual({ 1: 1 });
 });

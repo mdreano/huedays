@@ -31,6 +31,7 @@
   /* The middle square is the selected goal, the strip on its right shows the other goals. */
   #month button { aspect-ratio: 1; min-width: 0; padding: 0; border: 0; border-radius: 4px; position: relative; background: none; user-select: none; touch-action: manipulation; }
   #month button::before { content: ''; position: absolute; inset: 0 var(--side, 0) 0 0; background: var(--c); border-radius: 4px; }
+  #month button.planned::before { background: var(--bg); box-shadow: inset 0 0 0 2px var(--plan-color); }
   #month button.others { aspect-ratio: 5 / 4; background: var(--strip) right / 15% 100% no-repeat; }
   #month button.others::before { --side: 20%; }
   #month button.today::after { content: ''; position: absolute; inset: 0 var(--dot-side, 0) 0 0; margin: auto; width: 6px; height: 6px; background: var(--fg); box-shadow: 0 0 0 2px var(--bg); }
@@ -39,12 +40,13 @@
   /* The emoji of the goal that a tap will change, over the middle square. */
   #month button span { position: absolute; inset: 0; display: grid; place-items: center; font-size: 22px; line-height: 1; }
   #month button.others span { right: 20%; }
-  #month button.selected::after { display: none; }
+  #month button.selected::after, #month button.planned::after { display: none; }
   #hint { margin: 10px 0 0; text-align: center; font-size: 12px; color: var(--muted); }
   #date { display: block; margin: 18px auto 8px; padding: 8px 12px; }
   #goals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; max-width: 320px; margin: 0 auto; }
   #goals button { aspect-ratio: 1; min-width: 0; padding: 2px; border: 0; background: var(--c); font-size: 12px; user-select: none; touch-action: manipulation; }
   #goals button.logged { font-weight: bold; }
+  #goals button.planned { background: var(--bg); box-shadow: inset 0 0 0 2px var(--plan-color); }
   #goals button[aria-pressed="true"] { outline: 3px solid var(--fg); }
   #goals.editing button { outline: 2px dashed var(--fg); outline-offset: -4px; }
   #goals span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -200,7 +202,12 @@ function isValid(s) {
     && ['string', 'undefined'].includes(typeof g.emoji)
     && (g.colors === undefined || (Array.isArray(g.colors) && g.colors.length >= 1
       && g.colors.length <= MAX_COLORS && g.colors.every(c => /^#[0-9a-f]{6}$/i.test(c)))));
-  return goalsOk && Object.entries(s.log).every(([date, day]) =>
+  const plansOk = s.plans === undefined || (s.plans && typeof s.plans === 'object'
+    && !Array.isArray(s.plans) && Object.entries(s.plans).every(([date, day]) =>
+      /^\d{4}-\d{2}-\d{2}$/.test(date) && day && typeof day === 'object'
+      && !Array.isArray(day) && Object.entries(day).every(([id, planned]) =>
+        s.goals.some(g => String(g.id) === id) && planned === true)));
+  return goalsOk && plansOk && Object.entries(s.log).every(([date, day]) =>
     /^\d{4}-\d{2}-\d{2}$/.test(date) && day
     && Object.values(day).every(v => Number.isInteger(v) && v >= 1 && v <= MAX_COLORS));
 }
@@ -260,13 +267,25 @@ function strip(goals, day) {
   return `linear-gradient(${stops.join(', ')})`;
 }
 
-// Cycles: empty, then each of the goal's colors, then empty again. Future days stay empty.
+// Future dates toggle an intention, never a completed result.
 function cycle(goal, date) {
-  if (date > iso(new Date())) return;
+  if (date > iso(new Date())) {
+    const plans = state.plans ||= {};
+    const day = plans[date] ||= {};
+    if (day[goal.id]) delete day[goal.id]; else day[goal.id] = true;
+    if (!Object.keys(day).length) delete plans[date];
+    if (!Object.keys(plans).length) delete state.plans;
+    return save();
+  }
   const next = ((state.log[date]?.[goal.id] || 0) + 1) % (colorsOf(goal).length + 1);
   const day = state.log[date] ||= {};
   if (next) day[goal.id] = next; else delete day[goal.id];
   if (!Object.keys(day).length) delete state.log[date];
+  if (next && state.plans?.[date]?.[goal.id]) {
+    delete state.plans[date][goal.id];
+    if (!Object.keys(state.plans[date]).length) delete state.plans[date];
+    if (!Object.keys(state.plans).length) delete state.plans;
+  }
   save();
 }
 
@@ -288,6 +307,7 @@ function placeNodes(parent, nodes) {
 function dayCell(date, view, others) {
   const id = iso(date), key = iso(selected);
   const color = view && colorsOf(view)[state.log[id]?.[view.id] - 1];
+  const planned = view && !color && state.plans?.[id]?.[view.id];
   const cell = $('month').querySelector(`[data-date="${id}"]`) || el('button');
   cell.dataset.date = id;
   cell.onclick = () => {
@@ -301,7 +321,8 @@ function dayCell(date, view, others) {
     render();
   };
   cell.style.setProperty('--c', color || EMPTY);
-  if (view && id === key && mode !== 'year') {
+  if (view) cell.style.setProperty('--plan-color', colorsOf(view)[0]);
+  if (view && (id === key || planned) && mode !== 'year') {
     const icon = cell.querySelector('span') || el('span');
     const text = view.emoji || [...view.name][0];
     if (icon.textContent !== text) icon.textContent = text;
@@ -309,9 +330,10 @@ function dayCell(date, view, others) {
     if (!icon.parentNode) cell.append(icon);
   } else cell.querySelector('span')?.remove();
   if (others.length) cell.style.setProperty('--strip', strip(others, state.log[id]));
-  cell.className = `${others.length ? 'others' : ''} ${id === key ? 'selected' : ''} ${id === iso(new Date()) ? 'today' : ''}`;
+  cell.className = `${others.length ? 'others' : ''} ${id === key ? 'selected' : ''} ${planned ? 'planned' : ''} ${id === iso(new Date()) ? 'today' : ''}`;
   const logged = state.goals.filter(g => state.log[id]?.[g.id]).map(g => `${g.name} color ${state.log[id][g.id]}`);
-  cell.setAttribute('aria-label', [date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' }), ...logged].join(', '));
+  const plans = state.goals.filter(g => state.plans?.[id]?.[g.id]).map(g => `${g.name} planned`);
+  cell.setAttribute('aria-label', [date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' }), ...logged, ...plans].join(', '));
   return cell;
 }
 
@@ -346,7 +368,6 @@ function calendar(view, others) {
 function render() {
   const key = iso(selected), today = iso(new Date());
   $('date').value = key;
-  $('date').max = today;
 
   const view = state.goals.find(g => g.id === viewed) || state.goals[0];
   const others = state.goals.filter(g => g !== view);
@@ -359,16 +380,18 @@ function render() {
   $('goals').className = editMode ? 'editing' : '';
   placeNodes($('goals'), state.goals.map(g => {
     const level = state.log[key]?.[g.id];
+    const planned = !level && state.plans?.[key]?.[g.id];
     const tile = $('goals').querySelector(`[data-goal="${g.id}"]`) || el('button', {},
       el('span', { className: 'icon' }), el('span'));
     tile.dataset.goal = g.id;
-    tile.className = level ? 'logged' : '';
+    tile.className = level ? 'logged' : planned ? 'planned' : '';
     [g.emoji || [...g.name][0], g.name].forEach((text, i) => {
       if (tile.children[i].textContent !== text) tile.children[i].textContent = text;
     });
     tile.style.setProperty('--c', colorsOf(g)[level - 1] || EMPTY);
+    tile.style.setProperty('--plan-color', colorsOf(g)[0]);
     tile.style.color = level ? textOn(colorsOf(g)[level - 1]) : '';
-    tile.setAttribute('aria-label', editMode ? `Edit ${g.name}` : `${g.name}: ${level ? `color ${level}` : 'not logged'}`);
+    tile.setAttribute('aria-label', editMode ? `Edit ${g.name}` : `${g.name}: ${level ? `color ${level}` : planned ? 'planned' : 'not logged'}`);
     tile.onclick = () => {
       if (editMode) {
         editMode = false;
@@ -388,7 +411,8 @@ function render() {
   $('hint').textContent = editMode ? 'Tap a goal to edit it'
     : !view ? 'Add your first goal'
     : mode === 'year' ? `${label(view)}: tap a pixel to open its month`
-    : key > today ? 'Future date: select today or an earlier day to log'
+    : key > today ? `Tap the day or ${label(view)} again to ${state.plans?.[key]?.[view.id] ? 'cancel the plan' : 'plan it'}`
+    : state.plans?.[key]?.[view.id] ? `${label(view)} planned: tap again to record a result`
     : `Tap the day or ${label(view)} again to change its color`;
 }
 
@@ -473,6 +497,11 @@ $('remove').onclick = () => {
     delete day[editing.id];
     if (!Object.keys(day).length) delete state.log[date];
   }
+  for (const [date, day] of Object.entries(state.plans || {})) {
+    delete day[editing.id];
+    if (!Object.keys(day).length) delete state.plans[date];
+  }
+  if (state.plans && !Object.keys(state.plans).length) delete state.plans;
   $('editor').close();
   save();
 };
