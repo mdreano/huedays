@@ -3,28 +3,45 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0b0d1f">
-<title>Night Sky</title>
+<meta name="theme-color" content="#11131c">
+<title>Habit Pixels</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <style>
-  body { margin: 0; background: #0b0d1f; color: #e8e8f5; font: 16px ui-monospace, monospace; }
-  main { max-width: 520px; margin: 0 auto; padding: 16px 12px 32px; }
-  button { font: inherit; color: inherit; background: #171a38; border: 2px solid #2b2f5c; cursor: pointer; }
-  button:disabled { opacity: .35; cursor: default; }
+  body { margin: 0; background: #11131c; color: #eceef5; font: 16px ui-monospace, monospace; color-scheme: dark; }
+  main { max-width: 520px; margin: 0 auto; padding: 16px 10px 32px; }
+  button, input { font: inherit; color: inherit; background: #1b1e2b; border: 2px solid #2b2f45; }
+  button { cursor: pointer; padding: 8px; }
+  button:disabled { opacity: .3; cursor: default; }
+  svg { display: block; shape-rendering: crispEdges; fill: currentColor; }
   header { display: flex; justify-content: space-between; align-items: center; }
   header button { width: 48px; height: 44px; }
   h1 { font-size: 18px; margin: 0; }
-  canvas { display: block; width: 100%; image-rendering: pixelated; }
-  #scene { margin: 16px 0 8px; touch-action: manipulation; }
-  #day { text-align: center; margin: 12px 0; }
-  #habits { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-  #habits button { padding: 16px 0; line-height: 1.7; }
-  #habits button[aria-pressed="true"] { border-color: var(--c); background: #252a55; color: var(--c); }
-  #year { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 28px; }
-  #year button { padding: 4px; font-size: 12px; }
-  footer { display: flex; gap: 8px; justify-content: center; margin-top: 24px; }
-  footer button { padding: 8px 12px; font-size: 13px; }
+  #month { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; margin-top: 12px; }
+  #month b { text-align: center; font-size: 12px; color: #777d99; }
+  #month button { padding: 2px; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 10px; }
+  #month button.selected { border-color: #eceef5; }
+  #month button.today span:first-child { text-decoration: underline; }
+  .marks { display: grid; grid-template-columns: repeat(3, 10px); gap: 2px; }
+  .marks svg { width: 10px; height: 10px; }
+  #date { display: block; margin: 18px auto 8px; padding: 8px 12px; }
+  .goal { display: flex; gap: 6px; margin-bottom: 6px; }
+  .goal .name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; text-align: left; }
+  .goal .name svg { width: 18px; flex: none; }
+  .goal .level { width: 52px; height: 48px; display: grid; place-items: center; }
+  .goal .level i { width: 18px; height: 18px; background: var(--c); opacity: .45; }
+  .goal .level[aria-pressed="true"] { border-color: var(--c); background: var(--c); }
+  .goal .level[aria-pressed="true"] i { background: #11131c; opacity: 1; }
+  #add, footer button { font-size: 14px; }
+  #add { width: 100%; }
+  footer { display: flex; gap: 8px; justify-content: center; margin-top: 28px; }
+  dialog { background: #11131c; color: inherit; border: 2px solid #2b2f45; width: min(300px, 85vw); }
+  dialog input { width: 100%; box-sizing: border-box; padding: 8px; }
+  #shapes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 12px 0; }
+  #shapes svg { width: 24px; margin: auto; }
+  #shapes [aria-pressed="true"] { border-color: #eceef5; }
+  .actions { display: flex; gap: 6px; justify-content: flex-end; }
+  #remove { margin-right: auto; color: #ef4444; }
 </style>
 </head>
 <body>
@@ -34,115 +51,204 @@
     <h1 id="title"></h1>
     <button id="next" aria-label="Next month">▶</button>
   </header>
-  <canvas id="scene" aria-label="Month scene. Tap a column to select that day."></canvas>
-  <div id="day" aria-live="polite"></div>
-  <div id="habits"></div>
-  <div id="year"></div>
+  <div id="month"></div>
+  <input id="date" type="date" aria-label="Selected date">
+  <div id="goals"></div>
+  <button id="add">+ Add goal</button>
   <footer>
     <button id="export">Save backup</button>
     <button id="import">Restore backup</button>
     <input id="file" type="file" accept=".json,application/json" hidden>
   </footer>
+  <dialog id="editor">
+    <form method="dialog">
+      <input id="name" placeholder="Goal name" aria-label="Goal name" maxlength="20" autocomplete="off">
+      <div id="shapes"></div>
+      <div class="actions">
+        <button id="remove" type="button">Delete</button>
+        <button value="cancel">Cancel</button>
+        <button id="ok" type="button">Save</button>
+      </div>
+    </form>
+  </dialog>
 </main>
 <script>
-const HABITS = [
-  { bit: 1, name: 'Piano', icon: '🎹', color: '#fff3b0' },
-  { bit: 2, name: 'Muscu', icon: '💪', color: '#6fd3a5' },
-  { bit: 4, name: 'Read', icon: '📖', color: '#ffb347' },
+// One 5x5 pixel shape per goal.
+const SHAPES = [
+  ['circle',   '01110 11111 11111 11111 01110'],
+  ['square',   '11111 11111 11111 11111 11111'],
+  ['triangle', '00100 00100 01110 01110 11111'],
+  ['diamond',  '00100 01110 11111 01110 00100'],
+  ['heart',    '01010 11111 11111 01110 00100'],
+  ['cross',    '00100 00100 11111 00100 00100'],
+  ['ring',     '11111 10001 10001 10001 11111'],
+  ['star',     '10101 01110 11111 01110 10101'],
+  ['bars',     '11111 00000 11111 00000 11111'],
 ];
-const KEY = 'night-sky', COL = 3, H = 48;
+const LEVELS = [null, ['good', '#4ade80'], ['so-so', '#fb923c'], ['bad', '#ef4444']];
+const EMPTY = '#343950';
+const KEY = 'habit-pixels';
 const $ = id => document.getElementById(id);
 const pad = n => String(n).padStart(2, '0');
 const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const daysIn = (y, m) => new Date(y, m + 1, 0).getDate();
-const hash = n => Math.abs(Math.sin(n * 127.1) * 43758.5453) % 1;
+const el = (tag, props = {}, ...children) => {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+};
 
-let data = JSON.parse(localStorage.getItem(KEY) || '{}');
-let selected = new Date();
-
-function draw(canvas, y, m, highlight) {
-  const n = daysIn(y, m), g = canvas.getContext('2d');
-  canvas.width = n * COL;
-  canvas.height = H;
-  const px = (color, x, py, w = 1, h = 1) => { g.fillStyle = color; g.fillRect(x, py, w, h); };
-  px('#101434', 0, 0, n * COL, H);
-  for (let d = 1; d <= n; d++) {
-    const x = (d - 1) * COL, date = new Date(y, m, d), done = data[iso(date)] || 0;
-    const seed = y * 372 + m * 31 + d;
-    if (highlight && iso(date) === highlight) px('#232a5c', x, 0, COL, H);
-
-    if (done & 1) px(HABITS[0].color, x + 1, 2 + Math.floor(hash(seed) * 17));
-
-    if (done & 2) {
-      const h = 11 + Math.round(5 * Math.sin(d / 3 + m) + hash(seed + 7) * 3);
-      px('#2f7d68', x, 40 - h, COL, h);
-      px('#3f9c7f', x, 40 - h, 1, h);
-      px(HABITS[1].color, x, 40 - h, COL, 1);
-      px(h > 13 ? '#e8f4ff' : HABITS[1].color, x + 1, 40 - h - 1);
-    }
-
-    px('#343a66', x, 40, COL, 5);                   // house
-    px('#4a5080', x + 1, 39);                       // roof
-    px(done & 4 ? HABITS[2].color : '#171a38', x + 1, 42);
-    px('#0b0d1f', x, 45, COL, 3);
-    if (iso(date) === iso(new Date())) px('#ff6b8b', x + 1, 46);
-  }
+function icon(shape, color) {
+  const rects = SHAPES[shape][1].split(' ').flatMap((row, y) =>
+    [...row].map((on, x) => on === '1' ? `<rect x="${x}" y="${y}" width="1" height="1"/>` : ''));
+  const t = document.createElement('template');
+  t.innerHTML = `<svg viewBox="0 0 5 5" aria-hidden="true">${rects.join('')}</svg>`;
+  const svg = t.content.firstChild;
+  if (color) svg.style.color = color;
+  return svg;
 }
 
+const defaults = () => ({
+  goals: ['Piano', 'Muscu', 'Reading', 'Alcohol'].map((name, i) => ({ id: i + 1, name, shape: i })),
+  log: {},
+});
+
+// Converts history from the first version (one bit per habit).
+function fromNightSky(old) {
+  const state = defaults();
+  for (const [date, bits] of Object.entries(old)) {
+    state.log[date] = {};
+    [1, 2, 4].forEach((bit, i) => { if (bits & bit) state.log[date][i + 1] = 1; });
+  }
+  return state;
+}
+
+function isValid(s) {
+  if (!s || !Array.isArray(s.goals) || !s.log || typeof s.log !== 'object') return false;
+  const goalsOk = s.goals.every(g => g && Number.isInteger(g.id) && typeof g.name === 'string' && SHAPES[g.shape]);
+  return goalsOk && Object.entries(s.log).every(([date, day]) =>
+    /^\d{4}-\d{2}-\d{2}$/.test(date) && day && Object.values(day).every(v => [1, 2, 3].includes(v)));
+}
+
+function load() {
+  const saved = localStorage.getItem(KEY);
+  if (saved) return JSON.parse(saved);
+  const old = localStorage.getItem('night-sky');
+  return old ? fromNightSky(JSON.parse(old)) : defaults();
+}
+
+let state = load();
+let selected = new Date();
+let editing = null, shape = 0;
+
 function save() {
-  localStorage.setItem(KEY, JSON.stringify(data));
+  localStorage.setItem(KEY, JSON.stringify(state));
   render();
 }
 
 function render() {
-  const y = selected.getFullYear(), m = selected.getMonth(), key = iso(selected);
+  const y = selected.getFullYear(), m = selected.getMonth(), key = iso(selected), today = iso(new Date());
   $('title').textContent = selected.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
-  draw($('scene'), y, m, key);
-  $('day').textContent = selected.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+  $('date').value = key;
+  $('date').max = today;
 
-  const month = Array.from({ length: daysIn(y, m) }, (_, i) => data[iso(new Date(y, m, i + 1))] || 0);
-  $('habits').replaceChildren(...HABITS.map(h => {
-    const b = document.createElement('button');
-    b.style.setProperty('--c', h.color);
-    b.setAttribute('aria-pressed', Boolean((data[key] || 0) & h.bit));
-    b.disabled = key > iso(new Date());
-    b.innerHTML = `${h.icon}<br>${h.name}<br>${month.filter(v => v & h.bit).length}/${month.length}`;
-    b.onclick = () => {
-      data[key] = (data[key] || 0) ^ h.bit;
-      if (!data[key]) delete data[key];
-      save();
-    };
-    return b;
+  const cells = [...'MTWTFSS'].map(d => el('b', { textContent: d }));
+  const blanks = (new Date(y, m, 1).getDay() + 6) % 7;
+  for (let i = 0; i < blanks; i++) cells.push(el('span'));
+  for (let d = 1; d <= new Date(y, m + 1, 0).getDate(); d++) {
+    const date = new Date(y, m, d), id = iso(date), day = state.log[id] || {};
+    const marks = el('span', { className: 'marks' },
+      ...state.goals.map(g => icon(g.shape, LEVELS[day[g.id]]?.[1] || EMPTY)));
+    const cell = el('button', { onclick: () => { selected = date; render(); } }, el('span', { textContent: d }), marks);
+    cell.className = `${id === key ? 'selected' : ''} ${id === today ? 'today' : ''}`;
+    cell.setAttribute('aria-label', [d, ...state.goals.filter(g => day[g.id]).map(g => `${g.name} ${LEVELS[day[g.id]][0]}`)].join(', '));
+    cells.push(cell);
+  }
+  $('month').replaceChildren(...cells);
+
+  $('goals').replaceChildren(...state.goals.map(g => {
+    const name = el('button', { className: 'name', title: 'Edit goal', onclick: () => edit(g) },
+      icon(g.shape), el('span', { textContent: g.name }));
+    const levels = [1, 2, 3].map(level => {
+      const [label, color] = LEVELS[level];
+      const on = state.log[key]?.[g.id] === level;
+      const button = el('button', { className: 'level', disabled: key > today }, el('i'));
+      button.style.setProperty('--c', color);
+      button.setAttribute('aria-label', `${g.name}: ${label}`);
+      button.setAttribute('aria-pressed', on);
+      button.onclick = () => {
+        const day = state.log[key] ||= {};
+        if (on) delete day[g.id]; else day[g.id] = level;
+        if (!Object.keys(day).length) delete state.log[key];
+        save();
+      };
+      return button;
+    });
+    return el('div', { className: 'goal' }, name, ...levels);
   }));
+  $('add').hidden = state.goals.length >= SHAPES.length;
+}
 
-  $('year').replaceChildren(...Array.from({ length: 12 }, (_, i) => {
-    const b = document.createElement('button'), c = document.createElement('canvas');
-    draw(c, y, i);
-    b.append(c, new Date(y, i).toLocaleDateString('en-GB', { month: 'short' }));
-    b.onclick = () => { selected = new Date(y, i, 1); render(); scrollTo({ top: 0, behavior: 'smooth' }); };
-    return b;
+function renderShapes() {
+  const used = state.goals.filter(g => g !== editing).map(g => g.shape);
+  $('shapes').replaceChildren(...SHAPES.map(([label], i) => {
+    const button = el('button', { type: 'button', disabled: used.includes(i), onclick: () => { shape = i; renderShapes(); } }, icon(i));
+    button.setAttribute('aria-label', label);
+    button.setAttribute('aria-pressed', i === shape);
+    return button;
   }));
 }
+
+function edit(goal) {
+  editing = goal;
+  shape = goal ? goal.shape : SHAPES.findIndex((_, i) => !state.goals.some(g => g.shape === i));
+  $('name').value = goal ? goal.name : '';
+  $('remove').hidden = !goal;
+  renderShapes();
+  $('editor').showModal();
+}
+
+function submit() {
+  const name = $('name').value.trim();
+  if (!name) return $('name').focus();
+  if (editing) Object.assign(editing, { name, shape });
+  // Timestamp ids are never reused, so a new goal can't inherit old history.
+  else state.goals.push({ id: Date.now(), name, shape });
+  $('editor').close();
+  save();
+}
+
+$('add').onclick = () => edit(null);
+$('ok').onclick = submit;
+$('name').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } };
+$('remove').onclick = () => {
+  if (!confirm(`Delete "${editing.name}" and its history?`)) return;
+  state.goals = state.goals.filter(g => g !== editing);
+  for (const [date, day] of Object.entries(state.log)) {
+    delete day[editing.id];
+    if (!Object.keys(day).length) delete state.log[date];
+  }
+  $('editor').close();
+  save();
+};
+
+$('date').onchange = e => {
+  if (e.target.value) selected = new Date(`${e.target.value}T00:00`);
+  render();
+};
 
 function shift(step) {
   selected = new Date(selected.getFullYear(), selected.getMonth() + step, 1);
   if (iso(selected).slice(0, 7) === iso(new Date()).slice(0, 7)) selected = new Date();
   render();
 }
-
 $('prev').onclick = () => shift(-1);
 $('next').onclick = () => shift(1);
-$('scene').onclick = e => {
-  const r = $('scene').getBoundingClientRect();
-  const n = daysIn(selected.getFullYear(), selected.getMonth());
-  const d = Math.min(n, Math.max(1, Math.ceil((e.clientX - r.left) / r.width * n)));
-  selected = new Date(selected.getFullYear(), selected.getMonth(), d);
-  render();
-};
+
 $('export').onclick = () => {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
-  a.download = `night-sky-${iso(new Date())}.json`;
+  const a = el('a', {
+    href: URL.createObjectURL(new Blob([JSON.stringify(state)], { type: 'application/json' })),
+    download: `habit-pixels-${iso(new Date())}.json`,
+  });
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 };
@@ -153,14 +259,12 @@ $('file').onchange = async e => {
   if (!file) return;
   try {
     const restored = JSON.parse(await file.text());
-    const valid = restored && !Array.isArray(restored) && Object.entries(restored)
-      .every(([k, v]) => /^\d{4}-\d{2}-\d{2}$/.test(k) && Number.isInteger(v) && v > 0 && v < 8);
-    if (!valid) throw new Error();
+    if (!isValid(restored)) throw new Error();
     if (!confirm('Replace your current history with this backup?')) return;
-    data = restored;
+    state = restored;
     save();
   } catch {
-    alert('This file is not a Night Sky backup.');
+    alert('This file is not a Habit Pixels backup.');
   }
 };
 
